@@ -54,6 +54,15 @@ export const ANIME: InkStyle = {
   accentBudget: 2,
 };
 
+/**
+ * How strongly to draw something at detail `d` when the panel's focus is at `focus`: things well
+ * below the focus fade, like an artist leaving the background light and loose. 1 = full, 0 = skip.
+ */
+export function fadeFor(focus: number, d: number) {
+  const k = 1 - 0.5 * Math.max(0, focus - d - 0.35);
+  return k < 0.22 ? 0 : Math.min(1, k);
+}
+
 /** Draw a projected scene: accents, then lines, then curves and labels. */
 export function inkView(p: Page, v: View, style: InkStyle = ANIME, o: { hide?: (path: string) => boolean } = {}) {
   const hide = o.hide ?? (() => false);
@@ -63,7 +72,10 @@ export function inkView(p: Page, v: View, style: InkStyle = ANIME, o: { hide?: (
   p.group('tone', () => accents.forEach((a) => inkAccent(p, v, a, style)));
   p.group('lines', () => inkLines(p, v, style, hide));
   p.group('curves', () => inkCurves(p, v, style, hide));
-  p.group('labels', () => v.proj.labels.filter((l) => !hide(l.path)).forEach((l) => letter(p.pen(style.pens.fine), l.text, l.at, { ...style.pens.fine, size: l.size, align: l.align, pressure: 0.7 })));
+  p.group('labels', () => v.proj.labels.filter((l) => !hide(l.path)).forEach((l) => {
+    const f = fadeFor(v.res.focus, l.detail);
+    if (f) letter(p.pen(style.pens.fine), l.text, l.at, { ...style.pens.fine, size: l.size, align: l.align, pressure: 0.7 * f });
+  }));
 }
 
 /** True where the G-buffer shows a part of line set `set`. */
@@ -83,7 +95,10 @@ function inkLines(p: Page, v: View, style: InkStyle, hide: (path: string) => boo
     const part = v.res.parts[ln.part];
     if (hide(part.path)) continue;
     const pen = style.edges[ln.kind];
-    const fade = Math.min(1.1, Math.max(0.6, Math.sqrt(focus / Math.max(1, ln.depth))));
+    const recede = fadeFor(v.res.focus, part.detail);
+    // Far below the focus, only outlines survive.
+    if (!recede || (recede < 0.6 && (ln.kind === 'crease' || ln.kind === 'set'))) continue;
+    const fade = Math.min(1.1, Math.max(0.6, Math.sqrt(focus / Math.max(1, ln.depth)))) * recede;
     // Heavier on the side away from the light: sample which side of the line the part is on.
     const w = ln.pts.map((q, i) => {
       const a = ln.pts[Math.max(0, i - 1)], b = ln.pts[Math.min(ln.pts.length - 1, i + 1)];
@@ -109,9 +124,11 @@ function inkCurves(p: Page, v: View, style: InkStyle, hide: (path: string) => bo
   for (const s of v.proj.strokes) {
     if (hide(s.path)) continue;
     const pen = { ...style.pens[s.ink.pen ?? 'inner'], ...s.ink.with };
-    const k = s.ink.weight ?? 1;
+    const recede = fadeFor(v.res.focus, s.detail);
+    if (!recede) continue;
+    const k = (s.ink.weight ?? 1) * recede;
     if (s.ink.fill) fillPoly(p, s.pts, pen);
-    p.pen(pen).stroke(s.closed ? [...s.pts, s.pts[0], s.pts[1]] : s.pts, { taper: shortTaper(pen.taper, s.pts), width: (pen.width ?? 1) * k, pressure: Math.min(1, (pen.pressure as number ?? 0.7) * Math.sqrt(k)), ...(s.closed ? { taper: [0.2, 0.2] } : {}) });
+    p.pen(pen).stroke(s.closed ? [...s.pts, s.pts[0], s.pts[1]] : s.pts, { taper: shortTaper(pen.taper, s.pts), width: (pen.width ?? 1) * k, pressure: Math.min(1, (pen.pressure as number ?? 0.7) * Math.sqrt(s.ink.weight ?? 1) * recede), ...(s.closed ? { taper: [0.2, 0.2] } : {}) });
   }
 }
 

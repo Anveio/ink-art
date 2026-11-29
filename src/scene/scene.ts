@@ -152,6 +152,8 @@ export interface Resolved {
   labels: RLabel[];
   accents: RAccent[];
   anchors: Record<string, V3>;
+  /** Detail level at the camera's target: the panel's focus. Things far below it fade. */
+  focus: number;
   /** Detail level of every group and solid that was visited, by path (for inspection). */
   detailAt: Record<string, number>;
 }
@@ -163,7 +165,7 @@ export function resolve(root: Node, cam: Camera, o: ResolveOpts = {}): Resolved 
     const d = (p[0] - cam.pos[0]) * B.fwd[0] + (p[1] - cam.pos[1]) * B.fwd[1] + (p[2] - cam.pos[2]) * B.fwd[2];
     return B.f / Math.max(1, d);
   };
-  const out: Resolved = { parts: [], curves: [], labels: [], accents: [], anchors: {}, detailAt: {} };
+  const out: Resolved = { parts: [], curves: [], labels: [], accents: [], anchors: {}, focus: detail + Math.log2(scaleAt(cam.target) / ref), detailAt: {} };
   const pendingWraps: { c: Curve; m: Mat; path: string; detail: number }[] = [];
   const hosts = new Map<string, { sdf: Sdf }>();
 

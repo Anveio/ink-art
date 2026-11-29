@@ -68,6 +68,10 @@ function formLines(): Node {
     ...both((s, n) => on('body-skin', `bust-inner-${n}`, [[s * 0.25, 128.4], [s * 1.6, 130.0], [s * 3.4, 131.6], [s * 5.0, 132.6]], 'fine', 0.8)),
     ...both((s, n) => on('dress', `underbust-${n}`, [[s * 2.4, 120.6], [s * 6.0, 119.3], [s * 10.0, 119.6], [s * 13.6, 121.6]], 'inner', 0.85)),
     atDetail(0.5, group('collarbones', ...both((s, n) => on('body-skin', `collar-${n}`, [[s * 2.6, 141.2], [s * 5.4, 141.9], [s * 8.8, 142.6]], 'fine', 0.7)))),
+    atDetail(2.2, group('neck',
+      on('body-skin', 'neck-l', [[2.3, 152.5], [2.0, 149.5], [1.5, 146.8]], 'fine', 0.5),
+      on('body-skin', 'neck-r', [[-2.3, 152.5], [-2.0, 149.5], [-1.5, 146.8]], 'fine', 0.5),
+    )),
     atDetail(0.8, group('dress-pull',
       on('dress', 'pull-0', [[13.2, 113.4], [11.0, 110.8], [9.8, 109.6]], 'fine', 0.65),
       on('dress', 'pull-1', [[12.8, 104.6], [10.6, 103.4]], 'fine', 0.6),
@@ -137,6 +141,47 @@ function faceExtras(): Node {
     decal('nose', 'head', [[0.35, -5.2], [0.05, -6.0], [-0.3, -6.1]], { pen: 'fine', weight: 0.7 }),
     atDetail(0.5, group('blush', ...blush(1), ...blush(-1))),
   );
+}
+
+/**
+ * What a close-up adds to the whole face, not just the eyes: lashes, the lower lashes, the nose,
+ * the lips, the chin, glass thickness and glare, and strands in the hair. All of it is gated on
+ * detail 2+, so it appears exactly when her head is large on the page.
+ */
+function faceDetail(): Node {
+  const d = (name: string, pts: P2[], pen: 'fine' | 'soft' | 'heavy' | 'hair' | 'inner', weight: number) => decal(name, 'head', pts, { pen, weight });
+  const both = (f: (s: number, n: string) => Node[]) => [...f(1, 'l'), ...f(-1, 'r')];
+  const m = (s: number, pts: P2[]): P2[] => pts.map(([x, y]) => [x * s, y]);
+  const lashes = both((s, n) => [
+    [[3.2, 0.5], [3.35, 1.3]], [[4.2, 0.55], [4.5, 1.35]], [[5.0, 0.35], [5.6, 1.05]], [[5.8, -0.1], [6.6, 0.45]], [[6.3, -0.6], [7.1, -0.35]],
+  ].map((pts, i) => d(`lash-${n}${i}`, m(s, pts as P2[]), 'heavy', 0.55)));
+  const lower = both((s, n) => [[[3.0, -4.45], [2.9, -4.95]], [[4.0, -4.55], [4.0, -5.05]], [[4.8, -4.35], [5.0, -4.85]]].map((pts, i) => d(`lower-lash-${n}${i}`, m(s, pts as P2[]), 'fine', 0.5)));
+  const under = both((s, n) => [d(`under-eye-${n}`, m(s, [[2.7, -5.3], [3.8, -5.55], [4.8, -5.3]]), 'soft', 0.55)]);
+  const rimIn = (s: number): V3[] => Array.from({ length: 28 }, (_, k) => { const a = (k / 28) * Math.PI * 2; return [s * 3.75 + Math.cos(a) * 2.68, -2.0 + Math.sin(a) * 2.53, 10.95 - (s * Math.cos(a)) * 0.33] as V3; });
+  const glare = (s: number, n: string) => [
+    curve(`glare-${n}0`, [[s * 3.75 - 1.9, -0.9, 11.1], [s * 3.75 - 1.0, 0.0, 11.1]], { pen: 'fine', weight: 0.5 }, { smooth: false }),
+    curve(`glare-${n}1`, [[s * 3.75 - 1.85, -1.8, 11.1], [s * 3.75 - 0.45, -0.4, 11.1]], { pen: 'fine', weight: 0.45 }, { smooth: false }),
+  ];
+  const strands: Node[] = [];
+  [[-7.8, 1.0], [-4.6, 3.2], [-1.4, 2.2], [1.9, 3.6], [5.0, 2.0], [7.9, 2.8]].forEach(([x, y], i) => {
+    strands.push(decal(`fringe-strand-${i}`, 'bangs', [[x * 0.55 + 0.5, 9.4], [x * 0.9 + 0.3, 6.2], [x + 0.35, y + 1.3]], { pen: 'hair', weight: 0.45 }));
+  });
+  for (const s of [1, -1]) for (const [k, x] of [10.4, 11.5, 12.6].entries())
+    strands.push(decal(`lock-strand-${s > 0 ? 'l' : 'r'}${k}`, 'hair-mass', [[s * (x - 0.4), 1 - k * 2], [s * x, -10 - k], [s * (x + 0.8), -22 - k * 2]], { pen: 'hair', weight: 0.45 }));
+  return atDetail(2, group('face-detail',
+    ...lashes, ...lower,
+    atDetail(2.3, group('under-eyes', ...under)),
+    d('nose-bridge', [[0.95, -2.6], [0.85, -3.8], [0.75, -4.8]], 'soft', 0.5),
+    d('nostril', [[0.55, -6.05], [0.9, -5.95]], 'fine', 0.6),
+    d('nose-tip', [[-0.45, -6.2], [0.1, -6.38]], 'fine', 0.55),
+    d('upper-lip', [[-1.95, -7.05], [-0.7, -6.85], [0, -7.0], [0.7, -6.85], [1.95, -7.05]], 'soft', 0.55),
+    d('lower-lip', [[-0.95, -9.55], [0, -9.72], [0.95, -9.55]], 'soft', 0.6),
+    atDetail(2.2, d('chin', [[-0.9, -10.55], [0, -10.75], [0.9, -10.55]], 'soft', 0.5)),
+    curve('rim-in-l', rimIn(1), { pen: 'fine', weight: 0.55 }, { closed: true }),
+    curve('rim-in-r', rimIn(-1), { pen: 'fine', weight: 0.55 }, { closed: true }),
+    ...glare(1, 'l'), ...glare(-1, 'r'),
+    group('hair-strands', ...strands),
+  ));
 }
 
 function glasses(): Node {
@@ -219,7 +264,7 @@ export function mags(o: MagsOpts = {}): Node {
   }, hand('hand-l', FIST, { left: true }));
   const head = place(chain(translate(HEAD_C), rotY(o.headYaw ?? 0), rotX(o.headPitch ?? 0)), group('mags-head',
     solid('head', headSdf(), { set: 'skin', crease: 80 }),
-    hair(), openEyes(), brows(), grin(), faceExtras(), glasses(),
+    hair(), openEyes(), brows(), grin(), faceExtras(), glasses(), faceDetail(),
     anchor('mouth', [0, -8.2, 9.0]),
   ));
   // The one patch of tone in the panel: light catching sweat at the top of her cleavage.

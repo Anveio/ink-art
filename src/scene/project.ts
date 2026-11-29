@@ -7,7 +7,7 @@ import type { CurveInk, RAccent, Resolved } from './scene.ts';
 import type { V3 } from './math.ts';
 
 export interface Stroke2D { path: string; pts: Pt[]; closed: boolean; ink: CurveInk; detail: number; depth: number }
-export interface Label2D { path: string; text: string; at: Pt; size: number; align: 'left' | 'center' | 'right'; angle: number }
+export interface Label2D { path: string; detail: number; text: string; at: Pt; size: number; align: 'left' | 'center' | 'right'; angle: number }
 export interface Accent2D { path: string; style: RAccent['style']; poly: Pt[]; glints: Pt[]; glintSize: number; value: number; mask?: string; size: number }
 
 export interface Projected {
@@ -62,7 +62,7 @@ export function projectScene(r: Resolved, cam: Camera, g: GBuffer): Projected {
   };
   const labels: Label2D[] = r.labels.map((l) => {
     const a = P(l.at), b = P([l.at[0] + l.right[0], l.at[1] + l.right[1], l.at[2] + l.right[2]]);
-    return { path: l.path, text: l.text, at: [a[0], a[1]], size: l.size * scaleAt(l.at), align: l.align, angle: Math.atan2(b[1] - a[1], b[0] - a[0]) };
+    return { path: l.path, detail: l.detail, text: l.text, at: [a[0], a[1]], size: l.size * scaleAt(l.at), align: l.align, angle: Math.atan2(b[1] - a[1], b[0] - a[0]) };
   });
   const accents: Accent2D[] = r.accents.map((a) => {
     const poly: Pt[] = [];
