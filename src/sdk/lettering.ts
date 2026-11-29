@@ -106,11 +106,16 @@ export interface BalloonOpts extends LetterOpts {
  * A speech balloon sized to its text: an ellipse that just contains the text block, with a tail
  * pointing at `tail`. Returns the ellipse centre and radii.
  */
-export function balloon(pen: Pen, text: string, at: Pt, tail: Pt | null, opts: BalloonOpts = {}) {
+/** The ellipse `balloon` will draw for this text: centre and radii (for keeping art out of it). */
+export function balloonSize(text: string, opts: BalloonOpts = {}) {
   const { w, h } = measureText(text, opts);
   const pad = opts.pad ?? 1.6;
   // The smallest ellipse of the text block's aspect that contains it is sqrt(2) times its half sizes.
-  const rx = Math.max(opts.minRx ?? 0, (w / 2) * 1.3 + pad), ry = Math.max(opts.minRy ?? 0, (h / 2) * 1.32 + pad * 1.05);
+  return { rx: Math.max(opts.minRx ?? 0, (w / 2) * 1.3 + pad), ry: Math.max(opts.minRy ?? 0, (h / 2) * 1.32 + pad * 1.05) };
+}
+
+export function balloon(pen: Pen, text: string, at: Pt, tail: Pt | null, opts: BalloonOpts = {}) {
+  const { rx, ry } = balloonSize(text, opts);
   letter(pen, text, at, opts);
   const line: StrokeOpts = { pencil: '2B', pressure: 0.85, width: 1.1, wobble: 0.12, tremor: 0.01, taper: [0.6, 0.6], ...opts.line };
   if (tail) {

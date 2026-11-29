@@ -219,6 +219,7 @@ export type RenderContext = Ctx;
 interface Buf { D: Float32Array; T: Float32Array; S: Float32Array; H: Float32Array; bx: number; by: number; bw: number; bh: number }
 
 function depositStroke(op: StrokeOp, b: Buf, c: Ctx) {
+  if (op.side) return depositSide(op, b, c);
   const { D, T, S, H, bx, by, bw, bh } = b;
   const s = c.s, pen = op.pencil, d = op.data;
   const soft = 0.16 + 0.4 * c.toothLoss;
@@ -268,6 +269,76 @@ function depositStroke(op: StrokeOp, b: Buf, c: Ctx) {
             if (touch > 1) touch = 1;
             touch = touch * touch * (3 - 2 * touch);
             // Tooth saturation: a loaded surface takes less new graphite.
+            const dep = (amount * k * touch) / (1 + D[idx] * 0.45);
+            D[idx] += dep;
+            T[idx] += dep * pen.tone;
+            S[idx] += dep * sheenK;
+          }
+        }
+      }
+      t += sp;
+    }
+    carry = t - segLen;
+  }
+}
+
+/**
+ * The lead laid on its side: a flat, short contact patch across the stroke, `r` wide each way.
+ * It rides on the tooth (low reach, so the paper grain shows), presses harder along one edge
+ * of the lead and fades out on the other, and leaves no round caps.
+ */
+function depositSide(op: StrokeOp, b: Buf, c: Ctx) {
+  const { D, T, S, H, bx, by, bw, bh } = b;
+  const s = c.s, pen = op.pencil, d = op.data, side = op.side ?? 1;
+  const soft = 0.3 + 0.4 * c.toothLoss;
+  const nv = d.length / 4;
+  let carry = 0;
+  for (let v = 0; v < nv - 1; v++) {
+    const x0 = d[v * 4] * s - bx, y0 = d[v * 4 + 1] * s - by;
+    const x1 = d[v * 4 + 4] * s - bx, y1 = d[v * 4 + 5] * s - by;
+    const segLen = Math.hypot(x1 - x0, y1 - y0);
+    if (segLen <= 0) continue;
+    const ux = (x1 - x0) / segLen, uy = (y1 - y0) / segLen;
+    const rMid = Math.max(0.75, (d[v * 4 + 3] + d[v * 4 + 7]) * 0.5 * s);
+    const L = Math.max(0.75, rMid * 0.22);
+    const sp = Math.max(0.35, L * 0.5);
+    let t = carry;
+    while (t <= segLen) {
+      const u = t / segLen;
+      const cx = x0 + (x1 - x0) * u, cy = y0 + (y1 - y0) * u;
+      const pr = d[v * 4 + 2] + (d[v * 4 + 6] - d[v * 4 + 2]) * u;
+      const r = Math.max(0.75, (d[v * 4 + 3] + (d[v * 4 + 7] - d[v * 4 + 3]) * u) * s);
+      const aa = Math.max(0.6, r * 0.05);
+      // The flat of the lead skims the tooth; only heavy pressure pushes it into the valleys.
+      const reach = Math.min(1, pen.reach * (1 - 0.15 * side) * Math.pow(pr, 0.5) + 0.25 * pr * pr);
+      const th = 1 - reach;
+      const amount = pen.rate * pr * (sp / L) * 1.6;
+      const R = Math.hypot(r, L) + aa;
+      const ix0 = Math.max(0, Math.floor(cx - R)), ix1 = Math.min(bw - 1, Math.ceil(cx + R));
+      const iy0 = Math.max(0, Math.floor(cy - R)), iy1 = Math.min(bh - 1, Math.ceil(cy + R));
+      if (amount > 0 && ix0 <= ix1 && iy0 <= iy1) {
+        const sheenK = pen.sheen * (0.5 + pr) * (1 + 0.5 * side);
+        for (let iy = iy0; iy <= iy1; iy++) {
+          const dy = iy + 0.5 - cy;
+          for (let ix = ix0; ix <= ix1; ix++) {
+            const dx = ix + 0.5 - cx;
+            const al = dx * ux + dy * uy, ac = -dx * uy + dy * ux;
+            if (al >= L || al <= -L) continue;
+            let k = (r - Math.abs(ac)) / aa + 0.5;
+            if (k <= 0) continue;
+            if (k > 1) k = 1;
+            // Smooth window along the travel so the stamps sum to an even band.
+            k *= 0.5 + 0.5 * Math.cos((Math.PI * al) / L);
+            // Heavier along the edge of the lead (+ side), fading out on the far edge.
+            const q = ac / r;
+            k *= (0.6 + 0.4 * q) * smoothstep(-1, -0.45, q);
+            const idx = iy * bw + ix;
+            const a = 1 - Math.exp(-D[idx]);
+            const he = H[idx] + a * pen.fill;
+            let touch = (he - (th - soft)) / (2 * soft);
+            if (touch <= 0) continue;
+            if (touch > 1) touch = 1;
+            touch = touch * touch * (3 - 2 * touch);
             const dep = (amount * k * touch) / (1 + D[idx] * 0.45);
             D[idx] += dep;
             T[idx] += dep * pen.tone;

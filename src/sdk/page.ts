@@ -8,6 +8,8 @@ import { PAPERS, type Paper, type PaperName } from './paper.ts';
 export interface StrokeOp {
   kind: 'stroke';
   pencil: Pencil;
+  /** Side-of-the-lead stroke strength (0 or absent = the point). */
+  side?: number;
   /** Packed vertices: x, y, pressure (0..1), radius (mm). */
   data: Float32Array;
   bbox: BBox;
@@ -51,6 +53,12 @@ export interface StrokeOpts {
   flutter?: number;
   /** Smooth the given points with a spline (true) or keep them as a polyline. */
   smooth?: boolean;
+  /**
+   * Lay the lead on its side, 0..1: a broad flat mark (`width` sets how broad) that only catches
+   * the tops of the paper tooth, heavier along one edge of the lead. Blend or smudge it after for
+   * the soft smudged shading of a drawing worked with the side of the pencil.
+   */
+  side?: number;
   /** Also press a groove into the paper along the stroke (hard lead, heavy hand). 0..1. */
   dent?: number;
   /** Tip radius growth in mm per 100 mm drawn (the lead dulls). Call pen.sharpen() to reset. */
@@ -80,6 +88,17 @@ export interface ToneOpts extends HatchOpts {
   blend?: number | false;
   /** Add a crossing layer of hatching when value is above this. */
   crossAbove?: number;
+}
+
+export interface ShadeOpts extends HatchOpts {
+  /** Target darkness 0 (paper) .. 1. */
+  value?: number;
+  /** How broad the flat of the lead is, mm. */
+  broad?: number;
+  /** Fade the pressure out over this many mm inside the edge (soft edge), default broad * 0.45. */
+  soft?: number;
+  /** Stump pass afterwards (0 = none). */
+  blend?: number;
 }
 
 export interface ToolOpts {
@@ -187,6 +206,32 @@ export class Page {
       done();
       throw e;
     }
+  }
+
+  /**
+   * How far inside the current `within` clips (and outside the `behind` shapes) a point is, 0..1, fading over `soft` mm at the
+   * edge. Broad marks (side-of-the-lead shading) use it so they stop at panel frames.
+   */
+  clipK(x: number, y: number, soft: number): number {
+    let k = 1;
+    for (const c of this.clips) {
+      if (!pointInPoly([x, y], c.poly)) return 0;
+      let d = Infinity;
+      const P = c.poly;
+      for (let i = 0, j = P.length - 1; i < P.length; j = i++) d = Math.min(d, segDist([x, y], P[j], P[i]));
+      k = Math.min(k, smoothstep(0, soft, d));
+    }
+    // Shapes we're drawing behind count too: broad marks fade out before they reach them.
+    for (const o of this.occluders) {
+      const b = o.box;
+      if (x < b[0] - soft || x > b[2] + soft || y < b[1] - soft || y > b[3] + soft) continue;
+      if (pointInPoly([x, y], o.poly)) return 0;
+      let d = Infinity;
+      const P = o.poly;
+      for (let i = 0, j = P.length - 1; i < P.length; j = i++) d = Math.min(d, segDist([x, y], P[j], P[i]));
+      k = Math.min(k, smoothstep(0, soft, d));
+    }
+    return k;
   }
 
   /** @internal */
@@ -397,6 +442,38 @@ export class Pen {
     return this;
   }
 
+  /**
+   * Smudgy shading with the side of the lead: broad flat strokes swept across the shape that
+   * fade out just inside its edge, then worked in with a stump. The soft, graphite-sheen look of
+   * shading done with the pencil held low and flat.
+   */
+  shade(poly: Pt[], opts: ShadeOpts = {}): this {
+    const v = clamp(opts.value ?? 0.4);
+    const broad = opts.broad ?? 2.4;
+    const pencilName = opts.pencil ?? (v > 0.75 ? '6B' : v > 0.4 ? '4B' : '2B');
+    const tip = getPencil(pencilName).tip;
+    const soft = opts.soft ?? broad * 0.45;
+    const inside = (x: number, y: number) => {
+      let d = Infinity;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) d = Math.min(d, segDist([x, y], poly[j], poly[i]));
+      return pointInPoly([x, y], poly) ? smoothstep(0, soft, d) * this.page.clipK(x, y, broad * 0.5) : 0;
+    };
+    const user = opts.field;
+    const field = user ? (x: number, y: number) => inside(x, y) * user(x, y) : inside;
+    const h: HatchOpts = {
+      taper: [broad * 0.8, broad * 1.2], wobble: 0.2, tremor: 0.02, flutter: 0.3, bow: broad * 0.5, ragged: 0, jitter: 0.2,
+      ...opts, side: opts.side ?? 1, pencil: pencilName, width: broad / 2 / tip, spacing: opts.spacing ?? broad * 0.36,
+      pressure: opts.pressure ?? 0.04 + 0.66 * Math.pow(v, 1.15), passes: 1, overshoot: 0, field,
+    };
+    // Sweep lines a little past the shape so the faded edge, not a stroke end, defines it.
+    const grow = poly;
+    this.hatch(grow, h);
+    if (v > 0.5) this.hatch(grow, { ...h, angle: (opts.angle ?? 45) + 28, pressure: (h.pressure as number) * 0.7, seed: undefined });
+    const blend = opts.blend ?? 0.7;
+    if (blend) this.blend(poly, { amount: blend, radius: Math.max(0.8, broad * 0.8) });
+    return this;
+  }
+
   crosshatch(poly: Pt[], opts: HatchOpts & { layers?: number } = {}): this {
     const layers = opts.layers ?? 2;
     const a = opts.angle ?? 45;
@@ -457,7 +534,8 @@ export class Pen {
     const step = kind === 'smudge' ? Math.max(0.08, radius * 0.12) : Math.max(0.05, radius * 0.25);
     const { pts } = resample(path, step);
     const data = new Float32Array(pts.length * 4);
-    pts.forEach((p, i) => data.set([p[0], p[1], opts.field ? clamp(opts.field(p[0], p[1])) : 1, radius], i * 4));
+    // Inside a `within` clip the tool eases off before its footprint would cross the frame.
+    pts.forEach((p, i) => data.set([p[0], p[1], (opts.field ? clamp(opts.field(p[0], p[1])) : 1) * this.page.clipK(p[0], p[1], radius * 1.2), radius], i * 4));
     const op = toolOp(kind, data, clamp(opts.amount ?? 0.7), radius);
     if (eraser) op.eraser = eraser;
     this.page.push(op);
@@ -522,6 +600,13 @@ function zigzag(poly: Pt[], step: number): Pt[] {
   return out;
 }
 
+function segDist(p: Pt, a: Pt, b: Pt): number {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const l2 = dx * dx + dy * dy || 1;
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2));
+  return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t);
+}
+
 /** Turn a hand-specified path into stamped vertices with taper, wobble, tremor and pressure. */
 function buildStroke(points: Pt[], o: StrokeOpts, seed: number, pressureScale: number): StrokeOp {
   const pen = getPencil(o.pencil ?? 'HB');
@@ -561,7 +646,8 @@ function buildStroke(points: Pt[], o: StrokeOpts, seed: number, pressureScale: n
     data[i * 4] = pts[i][0] + nx * off;
     data[i * 4 + 1] = pts[i][1] + ny * off;
     data[i * 4 + 2] = pr * (0.35 + 0.65 * env);
-    data[i * 4 + 3] = tipR * (0.55 + 0.45 * Math.sqrt(pr)) * (0.5 + 0.5 * env);
+    // On its side the lead's contact patch hardly changes with pressure: no round caps.
+    data[i * 4 + 3] = o.side ? tipR * (0.85 + 0.15 * env) : tipR * (0.55 + 0.45 * Math.sqrt(pr)) * (0.5 + 0.5 * env);
   }
-  return { kind: 'stroke', pencil: pen, data, bbox: bboxOf(data, 4, tipR * 2), group: '' };
+  return { kind: 'stroke', pencil: pen, data, bbox: bboxOf(data, 4, tipR * 2), group: '', ...(o.side ? { side: clamp(o.side) } : {}) };
 }
