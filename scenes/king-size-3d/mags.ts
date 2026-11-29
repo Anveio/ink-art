@@ -56,6 +56,25 @@ function arm(name: string, a: ArmPose, handNode: Node): Node {
   );
 }
 
+/**
+ * A few drawn lines that say where the forms turn, the way an artist would add them: the inner
+ * curves of the bust meeting the cleavage, where the bust sits on the ribs, the collarbones, a
+ * pull in the dress at the waist. Contours alone leave the figure flat; these give it depth.
+ */
+function formLines(): Node {
+  const on = (host: string, name: string, pts: [number, number][], pen: 'inner' | 'fine', weight: number) => decal(name, host, pts, { pen, weight }, { depth: 60 });
+  const both = (f: (s: number, n: string) => Node) => [f(1, 'l'), f(-1, 'r')];
+  return group('form-lines',
+    ...both((s, n) => on('body-skin', `bust-inner-${n}`, [[s * 0.25, 128.4], [s * 1.6, 130.0], [s * 3.4, 131.6], [s * 5.0, 132.6]], 'fine', 0.8)),
+    ...both((s, n) => on('dress', `underbust-${n}`, [[s * 2.4, 120.6], [s * 6.0, 119.3], [s * 10.0, 119.6], [s * 13.6, 121.6]], 'inner', 0.85)),
+    atDetail(0.5, group('collarbones', ...both((s, n) => on('body-skin', `collar-${n}`, [[s * 2.6, 141.2], [s * 5.4, 141.9], [s * 8.8, 142.6]], 'fine', 0.7)))),
+    atDetail(0.8, group('dress-pull',
+      on('dress', 'pull-0', [[13.2, 113.4], [11.0, 110.8], [9.8, 109.6]], 'fine', 0.65),
+      on('dress', 'pull-1', [[12.8, 104.6], [10.6, 103.4]], 'fine', 0.6),
+    )),
+  );
+}
+
 // ---------- head and face ----------
 
 const HEAD_C: V3 = [0, 166, 0];
@@ -64,8 +83,8 @@ const HEAD_C: V3 = [0, 166, 0];
 function headSdf(): Sdf {
   return blend(3.2,
     at([0, 1.2, -0.6], ellipsoid(9.2, 10.8, 10.0)), // cranium
-    cone([0, -2.5, 3.2], [0, -10.6, 5.6], 7.6, 2.0), // jaw to a narrow, slightly pointed chin
-    at([-4.4, -5.6, 4.6], sphere(3.6)), at([4.4, -5.6, 4.6], sphere(3.6)), // cheeks
+    cone([0, -2.5, 3.0], [0, -9.6, 5.9], 7.0, 1.6), // jaw to a small, slightly pointed chin
+    at([-4.0, -5.0, 4.4], sphere(3.2)), at([4.0, -5.0, 4.4], sphere(3.2)), // cheeks
   );
 }
 
@@ -106,9 +125,9 @@ function brows(): Node {
 /** Wide open, proud grin: "...AND THAT, TEAM!" */
 export function grin(): Node {
   return group('mouth',
-    decal('mouth-line', 'head', [[-2.5, -8.5], [-1.2, -8.85], [0, -8.9], [1.2, -8.85], [2.5, -8.5], [1.7, -10.2], [0, -10.9], [-1.7, -10.2]], { pen: 'inner', weight: 0.95 }, { closed: true }),
-    decal('mouth-dark', 'head', [[-1.9, -8.95], [0, -9.1], [1.9, -8.95], [1.2, -9.6], [0, -9.85], [-1.2, -9.6]], { pen: 'inner', fill: true, weight: 0.6 }, { closed: true }),
-    decal('tongue', 'head', [[-1.2, -10.15], [0, -9.75], [1.2, -10.15]], { pen: 'fine', weight: 0.7 }),
+    decal('mouth-line', 'head', [[-1.80, -7.30], [-0.86, -7.56], [0.00, -7.60], [0.86, -7.56], [1.80, -7.30], [1.22, -8.57], [0.00, -9.10], [-1.22, -8.57]], { pen: 'inner', weight: 0.95 }, { closed: true }),
+    decal('mouth-dark', 'head', [[-1.37, -7.64], [0.00, -7.75], [1.37, -7.64], [0.86, -8.12], [0.00, -8.31], [-0.86, -8.12]], { pen: 'inner', fill: true, weight: 0.6 }, { closed: true }),
+    decal('tongue', 'head', [[-0.86, -8.54], [0.00, -8.24], [0.86, -8.54]], { pen: 'fine', weight: 0.7 }),
   );
 }
 
@@ -121,13 +140,13 @@ function faceExtras(): Node {
 }
 
 function glasses(): Node {
-  const ring = (s: number): V3[] => Array.from({ length: 28 }, (_, k) => { const a = (k / 28) * Math.PI * 2; return [s * 3.85 + Math.cos(a) * 3.35, -1.8 + Math.sin(a) * 3.2, 11.0 - (s * Math.cos(a)) * 0.35] as V3; });
+  const ring = (s: number): V3[] => Array.from({ length: 28 }, (_, k) => { const a = (k / 28) * Math.PI * 2; return [s * 3.75 + Math.cos(a) * 2.95, -2.0 + Math.sin(a) * 2.8, 10.9 - (s * Math.cos(a)) * 0.35] as V3; });
   return group('glasses',
     curve('rim-l', ring(1), { pen: 'inner', weight: 0.85 }, { closed: true }),
     curve('rim-r', ring(-1), { pen: 'inner', weight: 0.85 }, { closed: true }),
     curve('bridge', [[-0.6, -0.6, 11.4], [0, -0.3, 11.6], [0.6, -0.6, 11.4]], { pen: 'inner', weight: 0.8 }),
-    curve('temple-l', [[7.2, -1.2, 10.4], [9.2, -0.9, 6], [9.7, -1.0, 0]], { pen: 'fine' }),
-    curve('temple-r', [[-7.2, -1.2, 10.4], [-9.2, -0.9, 6], [-9.7, -1.0, 0]], { pen: 'fine' }),
+    curve('temple-l', [[6.7, -1.5, 10.2], [8.8, -1.2, 6], [9.4, -1.2, 0]], { pen: 'fine' }),
+    curve('temple-r', [[-6.7, -1.5, 10.2], [-8.8, -1.2, 6], [-9.4, -1.2, 0]], { pen: 'fine' }),
   );
 }
 
@@ -154,7 +173,7 @@ function hair(): Node {
   );
   // The fringe: overlapping clumps, one smooth sheet with a pointed lower edge.
   const tips: [number, number, number][] = [[-7.8, 1.0, 8.4], [-4.6, 3.2, 10.0], [-1.4, 2.2, 10.6], [1.9, 3.6, 10.5], [5.0, 2.0, 9.8], [7.9, 2.8, 8.0]];
-  const fringe = blend(0.9, ...tips.map(([x, y, z]) => tube([[x * 0.45, 11.2, 4.4], [x * 0.88, 6.8, z + 0.2], [x, y, z + 1.4]], [2.9, 2.2, 0.32], 1.2)));
+  const fringe = blend(0.9, ...tips.map(([x, y, z]) => tube([[x * 0.5, 10.0, 6.2], [x * 0.88, 6.6, z + 0.2], [x, y, z + 1.4]], [2.5, 2.1, 0.32], 1.2)));
   // Clump lines run from the crown down into each notch between two points of the fringe.
   const notches = tips.slice(0, -1).map(([x, y], i) => [(x + tips[i + 1][0]) / 2, Math.max(y, tips[i + 1][1]) + 1.4] as const);
   const clumpLines = atDetail(0.5, group('clump-lines', ...notches.filter((_, i) => i % 2 === 0).map(([x, y], i) => decal(`notch-${i}`, 'bangs', [[x * 0.3 - 0.8, 9.8 - i * 0.6], [x * 0.75, 7.2], [x, y + 0.3]], { pen: 'hair', weight: 0.65 }))));
@@ -201,12 +220,12 @@ export function mags(o: MagsOpts = {}): Node {
   const head = place(chain(translate(HEAD_C), rotY(o.headYaw ?? 0), rotX(o.headPitch ?? 0)), group('mags-head',
     solid('head', headSdf(), { set: 'skin', crease: 80 }),
     hair(), openEyes(), brows(), grin(), faceExtras(), glasses(),
-    anchor('mouth', [0, -9.6, 9.0]),
+    anchor('mouth', [0, -8.2, 9.0]),
   ));
   // The one patch of tone in the panel: light catching sweat at the top of her cleavage.
-  const glisten = atDetail(0.2, accent('cleavage-glisten', { style: 'glisten', at: [0, 129.6, 13.9], u: [4.4, 0, 0], v: [0, 2.9, -0.9], value: 0.44, mask: 'skin', glint: [[-0.38, 0.12], [0.42, -0.08], [-0.2, -0.3]], glintSize: 0.06 }));
+  const glisten = atDetail(0.2, accent('cleavage-glisten', { style: 'glisten', at: [0, 128.9, 14.0], u: [2.8, 0, 0], v: [0, 2.4, -0.7], value: 0.36, mask: 'skin', glint: [[-0.45, 0.3], [0.5, 0.15]], glintSize: 0.07 }));
   const cleavage = decal('cleavage', 'body-skin', [[0.05, 124.8], [0.15, 126.8], [0.05, 128.6]], { pen: 'inner', weight: 0.8 }, { depth: 60 });
-  const body = group('mags-body', skin, dress, belt, pointing, onHip, head, glisten, cleavage, anchor('stomach', [6, 108, 11]));
+  const body = group('mags-body', skin, dress, belt, pointing, onHip, head, glisten, cleavage, formLines(), anchor('stomach', [6, 108, 11]));
   return place(rotY(o.yaw ?? 0), group('mags', body));
 }
 

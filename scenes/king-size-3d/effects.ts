@@ -10,17 +10,14 @@ function star(c: P2, r: number, rot = -Math.PI / 2): P2[] {
   return Array.from({ length: 10 }, (_, k) => { const a = rot + (k / 10) * Math.PI * 2, rr = k % 2 ? r * 0.45 : r; return [c[0] + Math.cos(a) * rr, c[1] + Math.sin(a) * rr] as P2; });
 }
 
-/** Cartoon star eyes: a big star in each eye, a sparkle beside it, the lash line kept. */
+/** Cartoon star eyes: one clean star in each eye, the lash line kept. */
 function starEyes(): Node {
   const one = (s: number) => {
     const m = (pts: P2[]) => (s > 0 ? pts : mirror(pts));
     const n = s > 0 ? 'l' : 'r';
     return group(`star-eye-${n}`,
       decal(`star-lash-${n}`, 'head', m([[1.3, -0.9], [2.4, 0.1], [3.9, 0.55], [5.4, 0.15], [6.3, -0.7]]), { pen: 'heavy', weight: 1.0 }),
-      decal(`star-${n}`, 'head', m(star([3.75, -2.2], 2.3)), { pen: 'inner', weight: 1.0 }, { closed: true, smooth: false }),
-      decal(`star-core-${n}`, 'head', m(star([3.75, -2.2], 0.8)), { pen: 'inner', fill: true, weight: 0.7 }, { closed: true, smooth: false }),
-      decal(`sparkle-${n}`, 'head', m([[6.4, 1.8], [6.4, 3.4]]), { pen: 'fine', weight: 0.7 }),
-      decal(`sparkle2-${n}`, 'head', m([[5.6, 2.6], [7.2, 2.6]]), { pen: 'fine', weight: 0.7 }),
+      decal(`star-${n}`, 'head', m(star([3.75, -2.25], 1.75)), { pen: 'inner', weight: 0.95 }, { closed: true, smooth: false }),
     );
   };
   return group('star-eyes', one(1), one(-1));
@@ -52,11 +49,11 @@ function galaxyEyes(): Node {
 /** Slack-jawed grin with a drip of drool at the corner. */
 function droolMouth(): Node {
   return group('drool-mouth',
-    decal('d-mouth', 'head', [[-2.6, -8.4], [0, -8.7], [2.4, -8.6], [1.6, -10.6], [0, -11.4], [-1.8, -10.4]], { pen: 'inner', weight: 0.95 }, { closed: true }),
-    decal('d-dark', 'head', [[-2.0, -8.9], [0, -9.1], [1.9, -9.0], [1.0, -10.0], [-1.1, -9.9]], { pen: 'inner', fill: true, weight: 0.6 }, { closed: true }),
+    decal('d-mouth', 'head', [[-1.87, -7.22], [0.00, -7.45], [1.73, -7.37], [1.15, -8.88], [0.00, -9.47], [-1.30, -8.72]], { pen: 'inner', weight: 0.95 }, { closed: true }),
+    decal('d-dark', 'head', [[-1.44, -7.60], [0.00, -7.75], [1.37, -7.67], [0.72, -8.42], [-0.79, -8.35]], { pen: 'inner', fill: true, weight: 0.6 }, { closed: true }),
     // The drool hangs free in front of the chin, so it is a 3D curve, not a decal.
-    curve('drool', [[1.85, -9.7, 8.7], [2.05, -11.2, 8.9], [2.1, -12.9, 8.9]], { pen: 'fine', weight: 0.85 }),
-    curve('drop', [[2.1, -12.8, 8.9], [2.55, -13.6, 8.9], [2.1, -14.2, 8.9], [1.65, -13.6, 8.9]], { pen: 'fine', weight: 0.85 }, { closed: true }),
+    curve('drool', [[1.33, -8.20, 8.7], [1.48, -9.32, 8.9], [1.51, -10.60, 8.9]], { pen: 'fine', weight: 0.85 }),
+    curve('drop', [[1.51, -10.53, 8.9], [1.84, -11.12, 8.9], [1.51, -11.57, 8.9], [1.19, -11.12, 8.9]], { pen: 'fine', weight: 0.85 }, { closed: true }),
   );
 }
 
