@@ -86,6 +86,45 @@ High-fidelity panels are drawn from a lit 3D reference, the way a realist works 
 
 Render with `--ss 2` (or 3) to supersample: fine hatching averages into tone instead of moire.
 
+## 3D scenes (src/scene)
+
+A panel can be drawn from a 3D scene instead of by hand. The scene is modelled once; a camera
+frames the panel; lines come out of the geometry; the pencil harness draws them.
+
+```
+scene (plain data)  ->  resolve(camera, detail)  ->  G-buffer (part id, depth, normal per sample)
+                    ->  lines (contours, creases, set boundaries) + projected curves, labels, accents
+                    ->  inkView(page): accents (tone) first, then lines, then curves and lettering
+```
+
+- **Scene data.** `group`, `solid(name, sdf, { set })`, `curve`, `decal` (2D curves cast onto a
+  surface: eyes, mouths), `label`, `anchor` (balloon tails), `accent` (a named patch of tone) and
+  `pick` (alternatives by detail). Shapes are SDF trees (`sphere`, `ellipsoid`, `box`, `cone`,
+  `tube`, `star`, `blend`, `carve`, `inter`, `offset`, ...) compiled to JS for the CPU and GLSL for the preview.
+- **Line sets.** A line is drawn where depth jumps, where a surface creases, or where two line sets
+  meet (dress against skin). Smoothly blended surfaces in one set draw no seam. Sets named
+  `family:part` (fingers) draw lines between each other but join into one stroke.
+- **Detail.** `L = panel detail + bias + log2(page mm per cm at the node / 0.7)`. Nodes carry
+  `lod` (least detail drawn at) and `pick` chooses variants, so detail follows how big something
+  lands on the page, the same in every panel.
+- **Spot blacks.** `solid(..., { fill: 0.9 })` fills what is seen of a solid flat with soft lead
+  (pupils, lash wings, brows, the inside of a mouth). Mags' face (`scenes/king-size-3d/face.ts`)
+  is modelled this way: eyes set into sockets under lids, irises and pupils cut from the eyeball.
+- **Fine detail.** `resolveTo(cm, subtree)` gives a subtree a finer G-buffer over just its screen
+  box, so a small face resolves without sampling the whole panel finely.
+- **Effects** are functions from tree to tree: `edit`, `replace`, `attach`, `compose`. See
+  `scenes/king-size-3d/effects.ts` (`starstruck`: star irises and drool; galaxies close up).
+- **Accents.** Tone is never automatic. An accent names where; the G-buffer decides how (darker
+  where the surface turns from the light or sinks into a fold, shine lifted out with the eraser).
+  `InkStyle.accentBudget` (default 2) throws if a panel spends more.
+
+```sh
+npm run ink -- render scenes/king-size-3d/panel.ts --dpi 400 --ss 2      # the panel
+DETAIL=2 EFFECT=starstruck npm run ink -- render scenes/king-size-3d/panel.ts
+npm run ink -- render scenes/king-size-3d/starstruck.ts --dpi 300         # one effect, two cameras
+npx tsx scenes/king-size-3d/build-preview.ts out/panel.png out/king-size-scene.html   # live WebGL preview
+```
+
 ## History
 
 The op list is the history: small, exact and diffable in git. `at` renders the drawing as it
