@@ -2,7 +2,7 @@
 // page with an origin, scale, rotation and optional mirror. Lets one character design be reused
 // at any size and angle across panels.
 import { type Pt, ellipsePts, quad } from '../core/geom.ts';
-import type { HatchOpts, Pen, StrokeOpts, ToneOpts, ToolOpts } from './page.ts';
+import type { HatchOpts, Pen, ShadeOpts, StrokeOpts, ToneOpts, ToolOpts } from './page.ts';
 
 export class Rig {
   constructor(readonly origin: Pt, readonly scale = 1, readonly rotation = 0, readonly flip = false) {}
@@ -43,6 +43,12 @@ export class Rig {
   }
   hatch(pen: Pen, poly: Pt[], o: HatchOpts = {}) { pen.hatch(this.map(poly), o); return this; }
   tone(pen: Pen, poly: Pt[], o: ToneOpts = {}) { pen.tone(this.map(poly), o); return this; }
+  /** Side-of-the-lead shading; `broad` and `soft` are in local units. */
+  shade(pen: Pen, poly: Pt[], o: ShadeOpts = {}) {
+    const k = this.scale;
+    pen.shade(this.map(poly), { ...o, broad: (o.broad ?? 2.4) * k, ...(o.soft !== undefined ? { soft: o.soft * k } : {}), angle: (o.angle ?? 45) - this.rotation * (this.flip ? -1 : 1) });
+    return this;
+  }
   erase(pen: Pen, pts: Pt[], o: ToolOpts = {}) { pen.erase(this.map(pts), o); return this; }
   eraseArea(pen: Pen, poly: Pt[], o: ToolOpts = {}) { pen.eraseArea(this.map(poly), o); return this; }
   blend(pen: Pen, poly: Pt[], o: ToolOpts = {}) { pen.blend(this.map(poly), o); return this; }
