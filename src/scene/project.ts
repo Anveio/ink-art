@@ -2,7 +2,7 @@
 // surface covers them), labels, accents and anchors. Pure functions of (scene, camera, G-buffer).
 import type { Pt } from '../core/geom.ts';
 import { type Camera, cameraBasis, project } from './camera.ts';
-import type { GBuffer } from './gbuffer.ts';
+import { type GBuffer, cover } from './gbuffer.ts';
 import type { CurveInk, RAccent, Resolved } from './scene.ts';
 import type { V3 } from './math.ts';
 
@@ -19,25 +19,24 @@ export interface Projected {
   scaleAt: (p: V3) => number;
 }
 
-/** Ray distance of the nearest surface under a page point, Infinity outside the buffer. */
-export function depthAt(g: GBuffer, x: number, y: number): number {
-  const i = Math.floor((x - g.x0) / g.cell), j = Math.floor((y - g.y0) / g.cell);
-  if (i < 0 || j < 0 || i >= g.w || j >= g.h) return -Infinity;
-  return g.t[j * g.w + i];
+/** Ray distance of the nearest surface under a page point (finest buffer first), -Infinity outside. */
+export function depthAt(gs: GBuffer | GBuffer[], x: number, y: number): number {
+  const [g, k] = cover(Array.isArray(gs) ? gs : [gs], x, y);
+  return k < 0 ? -Infinity : g.t[k];
 }
-export function partAt(g: GBuffer, x: number, y: number): number {
-  const i = Math.floor((x - g.x0) / g.cell), j = Math.floor((y - g.y0) / g.cell);
-  if (i < 0 || j < 0 || i >= g.w || j >= g.h) return -1;
-  return g.id[j * g.w + i];
+export function partAt(gs: GBuffer | GBuffer[], x: number, y: number): number {
+  const [g, k] = cover(Array.isArray(gs) ? gs : [gs], x, y);
+  return k < 0 ? -1 : g.id[k];
 }
 
-export function projectScene(r: Resolved, cam: Camera, g: GBuffer): Projected {
+export function projectScene(r: Resolved, cam: Camera, gs: GBuffer | GBuffer[]): Projected {
   const B = cameraBasis(cam);
   const P = (p: V3) => project(B, cam.pos, p);
-  const footPerCm = g.cell / B.f;
+  const all = Array.isArray(gs) ? gs : [gs];
   const visible = (q: [number, number, number]) => {
-    const t = depthAt(g, q[0], q[1]);
-    if (t === -Infinity) return false;
+    const [g, k] = cover(all, q[0], q[1]);
+    if (k < 0) return false;
+    const t = g.t[k], footPerCm = g.cell / B.f;
     // A point is hidden only if a surface is clearly in front of it.
     return q[2] <= t + Math.max(0.35, 4 * t * footPerCm);
   };

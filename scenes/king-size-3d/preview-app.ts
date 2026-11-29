@@ -19,7 +19,7 @@ try {
     onResolve: (r) => {
       const head = Object.entries(r.detailAt).find(([k]) => k.endsWith('/mags-head'));
       $('lod').textContent = head ? head[1].toFixed(2) : 'n/a';
-      const eyes = r.curves.some((c) => c.path.includes('galaxy')) || r.accents.some((a) => a.path.includes('galaxy')) ? 'galaxies' : r.curves.some((c) => c.path.includes('star-eye')) ? 'cartoon stars' : 'open eyes';
+      const eyes = r.parts.some((p) => p.path.includes('galaxy')) || r.accents.some((a) => a.path.includes('galaxy')) ? 'galaxies' : r.parts.some((p) => p.path.includes('star-eyes')) ? 'cartoon stars' : 'open eyes';
       $('eyes').textContent = eyes;
       $('parts').textContent = String(r.parts.length);
       $('curves').textContent = String(r.curves.length);

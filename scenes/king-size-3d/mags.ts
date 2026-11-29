@@ -1,44 +1,64 @@
-// Mags, as a 3D figure. Tall, broad-shouldered, curvy; a bodycon business dress; round glasses;
-// long messy hair in pointed clumps; a derpy, lovable anime face.
+// Mags, as a 3D figure. Tall, broad-shouldered, voluptuous; a bodycon business dress; round
+// glasses; long messy hair in pointed clumps; a stylized anime face (face.ts).
 //
-// Built from a few smooth forms so her contours come out as long clean curves: the body is one
-// blended surface (no stitched-together outlines), the dress is that surface offset a hair and cut
-// at the neckline, and the face is drawn on the head as decals so it turns with it.
+// Built from smooth forms so her contours come out as long clean curves: the body is one blended
+// surface (no stitched-together outlines), with a natural bust (a full lower pole under a gentle
+// upper slope, resting on the ribs), a narrow waist and wide hips; the dress is that surface
+// offset a hair and cut at the neckline.
 //
-// The face has named slots ('eyes', 'brows', 'mouth', 'face-extras') that effects replace.
+// The face has named slots ('eyes', 'mouth') that effects replace.
 // Units cm, feet at y = 0, facing +z, her right hand on the -x side.
 import { type V3, chain, normalize, rotX, rotY, sub, translate } from '../../src/scene/math.ts';
-import { type Sdf, at, blend, box, carve, cone, ellipsoid, inter, offset, plane, sphere, torus, tube, union, xf } from '../../src/scene/sdf.ts';
-import { type Node, accent, anchor, atDetail, curve, decal, group, pick, place, solid } from '../../src/scene/scene.ts';
+import { glasses } from './face.ts';
+import { type Sdf, at, blend, box, carve, cone, ellipsoid, inter, offset, plane, sphere, tube, union, xf } from '../../src/scene/sdf.ts';
+import { type Node, accent, anchor, atDetail, curve, decal, group, place, resolveTo, solid } from '../../src/scene/scene.ts';
+import { face } from './face.ts';
+export { grin, openEyes } from './face.ts';
 import { FIST, POINT, frame, hand } from './hands.ts';
 
 // ---------- body ----------
 
+/** One breast: a full lower pole hanging from a gentle upper slope, set a little outward. */
+function breast(s: number): { upper: Sdf; lower: Sdf } {
+  return {
+    // The upper slope runs down from the chest, so the top of the bust is a long shallow curve.
+    upper: cone([s * 5.6, 135.0, 0.8], [s * 7.9, 125.6, 7.4], 4.0, 5.6),
+    // The lower pole carries the weight: fuller, rounder, sitting on the front of the ribs.
+    lower: at([s * 8.0, 123.6, 7.6], ellipsoid(6.6, 6.4, 6.8)),
+  };
+}
+
 /** The skin surface of the torso, neck and bust as one blended form. */
 export function torsoSdf(): Sdf {
-  const bust = (side: number) => at([side * 8.2, 127.4, 8.0], ellipsoid(9.0, 8.6, 8.2));
   // The core is blended wide, so hips, waist and ribs read as one long S curve, not a stack.
-  const core = blend(9,
-    at([0, 90, -1], ellipsoid(18, 14, 12.5)), // hips
-    at([0, 107, -0.5], ellipsoid(11.2, 10, 8.6)), // waist
-    at([0, 124.5, -1.2], ellipsoid(13.6, 13.2, 9.6)), // ribcage
-    at([0, 138, -1], ellipsoid(12.5, 6, 7.6)), // upper chest
+  const core = blend(8,
+    at([0, 89, -1.5], ellipsoid(18.6, 14, 12)), // hips
+    at([-7.2, 87.5, -6.8], sphere(9.6)), at([7.2, 87.5, -6.8], sphere(9.6)), // seat
+    at([0, 99, 2.2], ellipsoid(10.4, 8, 7.4)), // soft belly
+    at([0, 107.5, -0.8], ellipsoid(10.8, 9, 7.8)), // waist
+    at([0, 123, -1.6], ellipsoid(13.2, 12.6, 9.0)), // ribcage
+    at([0, 136.5, -1.4], ellipsoid(12.8, 6.4, 7.4)), // upper chest
   );
-  return blend(3.6,
+  const frame = blend(3.4,
     core,
-    cone([-14, 143, -2], [14, 143, -2], 5.0), // shoulder line
-    blend(2.4, bust(-1), bust(1)),
-    cone([0, 141, -1.5], [0, 156, 0], 4.9, 4.4), // neck
+    cone([-13.5, 143, -2.2], [13.5, 143, -2.2], 4.8), // shoulder line
+    at([-15.2, 141.5, -2], sphere(4.7)), at([15.2, 141.5, -2], sphere(4.7)), // deltoids
+    cone([-6.5, 146.5, -3], [0, 151.5, -1.8], 2.6, 2.2), cone([6.5, 146.5, -3], [0, 151.5, -1.8], 2.6, 2.2), // trapezius
+    cone([0, 141, -1.5], [0, 157, -0.6], 4.1, 3.5), // neck
     // Thighs, down behind the table.
-    cone([-9, 86, 0], [-8.5, 50, 1], 8.6, 6.4),
-    cone([9, 86, 0], [8.5, 50, 1], 8.6, 6.4),
+    cone([-9.2, 86, 0], [-8.6, 50, 1], 9.0, 6.4),
+    cone([9.2, 86, 0], [8.6, 50, 1], 9.0, 6.4),
   );
+  const L = breast(1), R = breast(-1);
+  // Upper slopes melt into the chest; the lower poles meet the ribs in a tighter fold.
+  const chest = blend(5, frame, L.upper, R.upper);
+  return blend(2.4, chest, blend(1.2, blend(3.6, L.upper, L.lower), blend(3.6, R.upper, R.lower)));
 }
 
 /** Where the dress covers the torso: below a V neckline at the front (or anywhere at the back), below the shoulders. */
 function dressRegion(): Sdf {
   const n1 = normalize([-1.25, 1, 0.25]), n2 = normalize([1.25, 1, 0.25]);
-  const belowV = union(plane(n1, n1[1] * 127), plane(n2, n2[1] * 127), plane([0, 0, 1], -3));
+  const belowV = union(plane(n1, n1[1] * 126.5), plane(n2, n2[1] * 126.5), plane([0, 0, 1], -3));
   return inter(belowV, plane([0, 1, 0], 150));
 }
 
@@ -66,7 +86,7 @@ function formLines(): Node {
   const both = (f: (s: number, n: string) => Node) => [f(1, 'l'), f(-1, 'r')];
   return group('form-lines',
     ...both((s, n) => on('body-skin', `bust-inner-${n}`, [[s * 0.25, 128.4], [s * 1.6, 130.0], [s * 3.4, 131.6], [s * 5.0, 132.6]], 'fine', 0.8)),
-    ...both((s, n) => on('dress', `underbust-${n}`, [[s * 2.4, 120.6], [s * 6.0, 119.3], [s * 10.0, 119.6], [s * 13.6, 121.6]], 'inner', 0.85)),
+    ...both((s, n) => on('dress', `underbust-${n}`, [[s * 3.0, 118.4], [s * 6.6, 116.8], [s * 10.8, 117.2], [s * 14.4, 119.8]], 'inner', 0.85)),
     atDetail(0.5, group('collarbones', ...both((s, n) => on('body-skin', `collar-${n}`, [[s * 2.6, 141.2], [s * 5.4, 141.9], [s * 8.8, 142.6]], 'fine', 0.7)))),
     atDetail(2.2, group('neck',
       on('body-skin', 'neck-l', [[2.3, 152.5], [2.0, 149.5], [1.5, 146.8]], 'fine', 0.5),
@@ -79,120 +99,19 @@ function formLines(): Node {
   );
 }
 
-// ---------- head and face ----------
+// ---------- head ----------
 
 const HEAD_C: V3 = [0, 166, 0];
 
-/** Head local: origin at the head centre, eye line at y = -1.5, face front at z ~ 9.5. */
-function headSdf(): Sdf {
-  return blend(3.2,
-    at([0, 1.2, -0.6], ellipsoid(9.2, 10.8, 10.0)), // cranium
-    cone([0, -2.5, 3.0], [0, -9.6, 5.9], 7.0, 1.6), // jaw to a small, slightly pointed chin
-    at([-4.0, -5.0, 4.4], sphere(3.2)), at([4.0, -5.0, 4.4], sphere(3.2)), // cheeks
-  );
-}
-
-type P2 = [number, number];
-const mirror = (pts: P2[]): P2[] => pts.map(([x, y]) => [-x, y]);
-
-/** One open anime eye on the face plane; `s` = +1 her left (viewer's right), -1 her right. */
-function eye(s: number, name: string): Node {
-  const m = (pts: P2[]) => (s > 0 ? pts : mirror(pts));
-  const cx = 3.75;
-  return group(name,
-    // Upper lash line: heavy, with the outer flick.
-    decal(`${name}-lash`, 'head', m([[1.3, -0.9], [2.4, 0.1], [3.9, 0.55], [5.4, 0.15], [6.3, -0.7]]), { pen: 'heavy', weight: 1.1 }),
-    decal(`${name}-flick`, 'head', m([[5.5, 0.1], [6.5, 0.3], [7.0, -0.1]]), { pen: 'heavy', weight: 0.8 }),
-    atDetail(0.3, decal(`${name}-crease`, 'head', m([[2.2, 1.0], [3.8, 1.5], [5.4, 1.1]]), { pen: 'fine', weight: 0.75 })),
-    decal(`${name}-lower`, 'head', m([[2.7, -4.35], [3.8, -4.55], [5.1, -4.2]]), { pen: 'fine', weight: 0.8 }),
-    // Iris, pupil and catchlights.
-    decal(`${name}-iris`, 'head', m(ellipse([cx, -2.1], 1.55, 2.05, 22, 0.3)), { pen: 'inner', weight: 0.9 }, { closed: true }),
-    decal(`${name}-pupil`, 'head', m(ellipse([cx, -2.35], 0.62, 0.95, 14)), { pen: 'inner', fill: true, weight: 0.8 }, { closed: true }),
-    decal(`${name}-catch`, 'head', m(ellipse([cx - 0.55 * s * s, -1.3], 0.42, 0.42, 10)), { pen: 'fine', weight: 0.6 }, { closed: true }),
-    atDetail(1, decal(`${name}-iris-band`, 'head', m([[cx - 1.25, -1.1], [cx, -0.55], [cx + 1.25, -1.1]]), { pen: 'inner', weight: 0.7 })),
-  );
-}
-
-function ellipse(c: P2, rx: number, ry: number, n: number, a0 = 0): P2[] {
-  return Array.from({ length: n }, (_, k) => { const a = a0 + (k / n) * Math.PI * 2; return [c[0] + Math.cos(a) * rx, c[1] + Math.sin(a) * ry] as P2; });
-}
-
-export const openEyes = (): Node => group('eyes', eye(1, 'eye-l'), eye(-1, 'eye-r'));
-
-function brows(): Node {
-  return group('brows',
-    decal('brow-l', 'head', [[1.6, 3.0], [3.6, 3.9], [6.0, 3.5]], { pen: 'fine', weight: 0.9 }),
-    decal('brow-r', 'head', mirror([[1.6, 3.0], [3.6, 3.9], [6.0, 3.5]]), { pen: 'fine', weight: 0.9 }),
-  );
-}
-
-/** Wide open, proud grin: "...AND THAT, TEAM!" */
-export function grin(): Node {
-  return group('mouth',
-    decal('mouth-line', 'head', [[-1.80, -7.30], [-0.86, -7.56], [0.00, -7.60], [0.86, -7.56], [1.80, -7.30], [1.22, -8.57], [0.00, -9.10], [-1.22, -8.57]], { pen: 'inner', weight: 0.95 }, { closed: true }),
-    decal('mouth-dark', 'head', [[-1.37, -7.64], [0.00, -7.75], [1.37, -7.64], [0.86, -8.12], [0.00, -8.31], [-0.86, -8.12]], { pen: 'inner', fill: true, weight: 0.6 }, { closed: true }),
-    decal('tongue', 'head', [[-0.86, -8.54], [0.00, -8.24], [0.86, -8.54]], { pen: 'fine', weight: 0.7 }),
-  );
-}
-
-function faceExtras(): Node {
-  const blush = (s: number) => [0, 1, 2].map((i) => decal(`blush-${s > 0 ? 'l' : 'r'}${i}`, 'head', [[s * (4.2 + i * 0.75), -5.4], [s * (4.7 + i * 0.75), -6.3]], { pen: 'soft', weight: 0.7 }, { smooth: false }));
-  return group('face-extras',
-    decal('nose', 'head', [[0.35, -5.2], [0.05, -6.0], [-0.3, -6.1]], { pen: 'fine', weight: 0.7 }),
-    atDetail(0.5, group('blush', ...blush(1), ...blush(-1))),
-  );
-}
-
-/**
- * What a close-up adds to the whole face, not just the eyes: lashes, the lower lashes, the nose,
- * the lips, the chin, glass thickness and glare, and strands in the hair. All of it is gated on
- * detail 2+, so it appears exactly when her head is large on the page.
- */
-function faceDetail(): Node {
-  const d = (name: string, pts: P2[], pen: 'fine' | 'soft' | 'heavy' | 'hair' | 'inner', weight: number) => decal(name, 'head', pts, { pen, weight });
-  const both = (f: (s: number, n: string) => Node[]) => [...f(1, 'l'), ...f(-1, 'r')];
-  const m = (s: number, pts: P2[]): P2[] => pts.map(([x, y]) => [x * s, y]);
-  const lashes = both((s, n) => [
-    [[3.2, 0.5], [3.35, 1.3]], [[4.2, 0.55], [4.5, 1.35]], [[5.0, 0.35], [5.6, 1.05]], [[5.8, -0.1], [6.6, 0.45]], [[6.3, -0.6], [7.1, -0.35]],
-  ].map((pts, i) => d(`lash-${n}${i}`, m(s, pts as P2[]), 'heavy', 0.55)));
-  const lower = both((s, n) => [[[3.0, -4.45], [2.9, -4.95]], [[4.0, -4.55], [4.0, -5.05]], [[4.8, -4.35], [5.0, -4.85]]].map((pts, i) => d(`lower-lash-${n}${i}`, m(s, pts as P2[]), 'fine', 0.5)));
-  const under = both((s, n) => [d(`under-eye-${n}`, m(s, [[2.7, -5.3], [3.8, -5.55], [4.8, -5.3]]), 'soft', 0.55)]);
-  const rimIn = (s: number): V3[] => Array.from({ length: 28 }, (_, k) => { const a = (k / 28) * Math.PI * 2; return [s * 3.75 + Math.cos(a) * 2.68, -2.0 + Math.sin(a) * 2.53, 10.95 - (s * Math.cos(a)) * 0.33] as V3; });
-  const glare = (s: number, n: string) => [
-    curve(`glare-${n}0`, [[s * 3.75 - 1.9, -0.9, 11.1], [s * 3.75 - 1.0, 0.0, 11.1]], { pen: 'fine', weight: 0.5 }, { smooth: false }),
-    curve(`glare-${n}1`, [[s * 3.75 - 1.85, -1.8, 11.1], [s * 3.75 - 0.45, -0.4, 11.1]], { pen: 'fine', weight: 0.45 }, { smooth: false }),
-  ];
+/** Close up, strands in the hair (hair stays lines only). */
+function hairDetail(): Node {
   const strands: Node[] = [];
   [[-7.8, 1.0], [-4.6, 3.2], [-1.4, 2.2], [1.9, 3.6], [5.0, 2.0], [7.9, 2.8]].forEach(([x, y], i) => {
     strands.push(decal(`fringe-strand-${i}`, 'bangs', [[x * 0.55 + 0.5, 9.4], [x * 0.9 + 0.3, 6.2], [x + 0.35, y + 1.3]], { pen: 'hair', weight: 0.45 }));
   });
   for (const s of [1, -1]) for (const [k, x] of [10.4, 11.5, 12.6].entries())
     strands.push(decal(`lock-strand-${s > 0 ? 'l' : 'r'}${k}`, 'hair-mass', [[s * (x - 0.4), 1 - k * 2], [s * x, -10 - k], [s * (x + 0.8), -22 - k * 2]], { pen: 'hair', weight: 0.45 }));
-  return atDetail(2, group('face-detail',
-    ...lashes, ...lower,
-    atDetail(2.3, group('under-eyes', ...under)),
-    d('nose-bridge', [[0.95, -2.6], [0.85, -3.8], [0.75, -4.8]], 'soft', 0.5),
-    d('nostril', [[0.55, -6.05], [0.9, -5.95]], 'fine', 0.6),
-    d('nose-tip', [[-0.45, -6.2], [0.1, -6.38]], 'fine', 0.55),
-    d('upper-lip', [[-1.95, -7.05], [-0.7, -6.85], [0, -7.0], [0.7, -6.85], [1.95, -7.05]], 'soft', 0.55),
-    d('lower-lip', [[-0.95, -9.55], [0, -9.72], [0.95, -9.55]], 'soft', 0.6),
-    atDetail(2.2, d('chin', [[-0.9, -10.55], [0, -10.75], [0.9, -10.55]], 'soft', 0.5)),
-    curve('rim-in-l', rimIn(1), { pen: 'fine', weight: 0.55 }, { closed: true }),
-    curve('rim-in-r', rimIn(-1), { pen: 'fine', weight: 0.55 }, { closed: true }),
-    ...glare(1, 'l'), ...glare(-1, 'r'),
-    group('hair-strands', ...strands),
-  ));
-}
-
-function glasses(): Node {
-  const ring = (s: number): V3[] => Array.from({ length: 28 }, (_, k) => { const a = (k / 28) * Math.PI * 2; return [s * 3.75 + Math.cos(a) * 2.95, -2.0 + Math.sin(a) * 2.8, 10.9 - (s * Math.cos(a)) * 0.35] as V3; });
-  return group('glasses',
-    curve('rim-l', ring(1), { pen: 'inner', weight: 0.85 }, { closed: true }),
-    curve('rim-r', ring(-1), { pen: 'inner', weight: 0.85 }, { closed: true }),
-    curve('bridge', [[-0.6, -0.6, 11.4], [0, -0.3, 11.6], [0.6, -0.6, 11.4]], { pen: 'inner', weight: 0.8 }),
-    curve('temple-l', [[6.7, -1.5, 10.2], [8.8, -1.2, 6], [9.4, -1.2, 0]], { pen: 'fine' }),
-    curve('temple-r', [[-6.7, -1.5, 10.2], [-8.8, -1.2, 6], [-9.4, -1.2, 0]], { pen: 'fine' }),
-  );
+  return atDetail(2, group('hair-strands', ...strands));
 }
 
 // ---------- hair ----------
@@ -217,7 +136,7 @@ function hair(): Node {
     1.0,
   );
   // The fringe: overlapping clumps, one smooth sheet with a pointed lower edge.
-  const tips: [number, number, number][] = [[-7.8, 1.0, 8.4], [-4.6, 3.2, 10.0], [-1.4, 2.2, 10.6], [1.9, 3.6, 10.5], [5.0, 2.0, 9.8], [7.9, 2.8, 8.0]];
+  const tips: [number, number, number][] = [[-7.8, 1.6, 8.6], [-4.6, 3.9, 10.2], [-1.4, 3.0, 10.7], [1.9, 4.3, 10.6], [5.0, 2.8, 10.0], [7.9, 3.4, 8.2]];
   const fringe = blend(0.9, ...tips.map(([x, y, z]) => tube([[x * 0.5, 10.0, 6.2], [x * 0.88, 6.6, z + 0.2], [x, y, z + 1.4]], [2.5, 2.1, 0.32], 1.2)));
   // Clump lines run from the crown down into each notch between two points of the fringe.
   const notches = tips.slice(0, -1).map(([x, y], i) => [(x + tips[i + 1][0]) / 2, Math.max(y, tips[i + 1][1]) + 1.4] as const);
@@ -263,12 +182,10 @@ export function mags(o: MagsOpts = {}): Node {
     fwd: [-0.35, -0.45, 0.82], back: [0.9, 0.1, 0.35],
   }, hand('hand-l', FIST, { left: true }));
   const head = place(chain(translate(HEAD_C), rotY(o.headYaw ?? 0), rotX(o.headPitch ?? 0)), group('mags-head',
-    solid('head', headSdf(), { set: 'skin', crease: 80 }),
-    hair(), openEyes(), brows(), grin(), faceExtras(), glasses(), faceDetail(),
-    anchor('mouth', [0, -8.2, 9.0]),
+    resolveTo(0.1, face()), hair(), hairDetail(), glasses(),
   ));
   // The one patch of tone in the panel: light catching sweat at the top of her cleavage.
-  const glisten = atDetail(0.2, accent('cleavage-glisten', { style: 'glisten', at: [0, 128.9, 14.0], u: [2.8, 0, 0], v: [0, 2.4, -0.7], value: 0.36, mask: 'skin', glint: [[-0.45, 0.3], [0.5, 0.15]], glintSize: 0.07 }));
+  const glisten = atDetail(0.2, accent('cleavage-glisten', { style: 'glisten', at: [0, 128.4, 12.0], u: [2.8, 0, 0], v: [0, 2.4, -0.7], value: 0.36, mask: 'skin', glint: [[-0.45, 0.3], [0.5, 0.15]], glintSize: 0.07 }));
   const cleavage = decal('cleavage', 'body-skin', [[0.05, 124.8], [0.15, 126.8], [0.05, 128.6]], { pen: 'inner', weight: 0.8 }, { depth: 60 });
   const body = group('mags-body', skin, dress, belt, pointing, onHip, head, glisten, cleavage, formLines(), anchor('stomach', [6, 108, 11]));
   return place(rotY(o.yaw ?? 0), group('mags', body));

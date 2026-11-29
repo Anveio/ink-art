@@ -30,6 +30,12 @@ export interface SolidInk {
   crease?: number;
   /** false: the solid hides things but draws no lines of its own. */
   lines?: boolean;
+  /**
+   * A spot black: fill what is seen of this solid flat with soft lead at this darkness (0..1).
+   * For shapes the design calls dark (pupils, lash wings, the inside of a mouth), not for light
+   * and shadow; it costs no accent budget.
+   */
+  fill?: number;
 }
 
 export type PenName = 'contour' | 'inner' | 'fine' | 'hair' | 'heavy' | 'soft' | 'room';
@@ -42,7 +48,14 @@ export interface CurveInk {
   with?: StrokeOpts;
 }
 
-interface Base { name: string; lod?: number; bias?: number }
+interface Base {
+  name: string; lod?: number; bias?: number;
+  /**
+   * Smallest feature (cm) this subtree needs resolved. Where the main G-buffer cell would be
+   * coarser than that, its parts get a finer G-buffer of their own, just over their screen area.
+   */
+  res?: number;
+}
 export interface Group extends Base { kind: 'group'; m: Mat; children: Node[] }
 export interface Solid extends Base { kind: 'solid'; sdf: Sdf; ink: SolidInk }
 export interface Curve extends Base {
@@ -99,6 +112,8 @@ export const resize = (k: number, n: Node): Group => withM(n, scaling(k));
 export const place = (m: Mat, n: Node): Group => withM(n, m);
 /** Only draw at detail >= min. */
 export const atDetail = <N extends Node>(min: number, n: N): N => ({ ...n, lod: min });
+/** Ask for features down to `cm` to be resolved (a finer G-buffer over this subtree only). */
+export const resolveTo = <N extends Node>(cm: number, n: N): N => ({ ...n, res: cm });
 /** Shift a subtree's detail (positive: more detail than its size alone would earn). */
 export const bias = <N extends Node>(b: number, n: N): N => ({ ...n, bias: (n.bias ?? 0) + b });
 
@@ -141,7 +156,7 @@ export interface ResolveOpts {
   /** Page mm per scene cm at which detail is nominal (default 0.7: a standing figure about fills a panel). */
   refScale?: number;
 }
-export interface RPart { index: number; path: string; sdf: Sdf; ink: Required<Pick2<SolidInk, 'set' | 'weight' | 'crease' | 'lines'>> & { pencil?: PencilName }; detail: number }
+export interface RPart { index: number; path: string; sdf: Sdf; ink: Required<Pick2<SolidInk, 'set' | 'weight' | 'crease' | 'lines'>> & { pencil?: PencilName; fill?: number }; detail: number; res?: number }
 type Pick2<T, K extends keyof T> = { [P in K]-?: NonNullable<T[P]> };
 export interface RCurve { path: string; pts: V3[]; closed: boolean; ink: CurveInk; detail: number; /** Points are on a surface. */ wrapped: boolean }
 export interface RLabel { path: string; text: string; at: V3; size: number; align: Label['align']; right: V3; detail: number }
@@ -169,8 +184,9 @@ export function resolve(root: Node, cam: Camera, o: ResolveOpts = {}): Resolved 
   const pendingWraps: { c: Curve; m: Mat; path: string; detail: number }[] = [];
   const hosts = new Map<string, { sdf: Sdf }>();
 
-  const walk = (n: Node, m: Mat, path: string, inBias: number) => {
+  const walk = (n: Node, m: Mat, path: string, inBias: number, inRes?: number) => {
     const b = inBias + (n.bias ?? 0);
+    const rs = n.res ?? inRes;
     const origin = n.kind === 'group' ? apply(chain(m, n.m), [0, 0, 0]) : apply(m, n.kind === 'anchor' || n.kind === 'label' || n.kind === 'accent' ? n.at : [0, 0, 0]);
     const L = detail + b + Math.log2(scaleAt(origin) / ref);
     if (n.lod !== undefined && L < n.lod) return;
@@ -179,21 +195,21 @@ export function resolve(root: Node, cam: Camera, o: ResolveOpts = {}): Resolved 
       case 'group': {
         out.detailAt[p] = L;
         const mm = chain(m, n.m);
-        for (const c of n.children) walk(c, mm, p, b);
+        for (const c of n.children) walk(c, mm, p, b, rs);
         return;
       }
       case 'pick': {
         let best: Node | undefined;
         let bestMin = -Infinity;
         for (const opt of n.options) if (L >= opt.min && (!best || opt.min > bestMin)) { best = opt.node; bestMin = opt.min; }
-        if (best) walk(best, m, p, b);
+        if (best) walk(best, m, p, b, rs);
         return;
       }
       case 'solid': {
         const sdf = placed(m, n.sdf);
         out.detailAt[p] = L;
         hosts.set(n.name, { sdf });
-        out.parts.push({ index: out.parts.length, path: p, sdf, detail: L, ink: { set: n.ink.set ?? n.name, weight: n.ink.weight ?? 1, crease: n.ink.crease ?? 50, lines: n.ink.lines ?? true, pencil: n.ink.pencil } });
+        out.parts.push({ index: out.parts.length, path: p, sdf, detail: L, res: rs, ink: { set: n.ink.set ?? n.name, weight: n.ink.weight ?? 1, crease: n.ink.crease ?? 50, lines: n.ink.lines ?? true, pencil: n.ink.pencil, fill: n.ink.fill } });
         return;
       }
       case 'curve': {

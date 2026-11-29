@@ -8,13 +8,20 @@ import { pointInPoly } from '../core/geom.ts';
 import type { Page, StrokeOpts } from '../sdk/page.ts';
 import { letter } from '../sdk/lettering.ts';
 import type { Camera } from './camera.ts';
-import type { GBuffer } from './gbuffer.ts';
+import { type GBuffer, cover } from './gbuffer.ts';
 import type { EdgeKind, Line } from './lines.ts';
 import { partAt, type Projected } from './project.ts';
 import type { PenName, Resolved } from './scene.ts';
 import { length, normalize, sub } from './math.ts';
 
-export interface View { cam: Camera; res: Resolved; g: GBuffer; lines: Line[]; proj: Projected }
+export interface View {
+  cam: Camera; res: Resolved;
+  /** The panel's G-buffer. */
+  g: GBuffer;
+  /** Every G-buffer, finest first, ending with `g`: look points up with `partAt(v.gs, ...)`. */
+  gs: GBuffer[];
+  lines: Line[]; proj: Projected;
+}
 
 export interface InkStyle {
   /** Pens for scene curves (eyes, hair strands, chart marks). */
@@ -69,6 +76,7 @@ export function inkView(p: Page, v: View, style: InkStyle = ANIME, o: { hide?: (
   const accents = v.proj.accents.filter((a) => !hide(a.path));
   if (accents.length > style.accentBudget)
     throw new Error(`${accents.length} accents (${accents.map((a) => a.path).join(', ')}) exceed the panel budget of ${style.accentBudget}. Shading draws the eye; spend it on purpose.`);
+  p.group('fills', () => inkFills(p, v, hide));
   p.group('tone', () => accents.forEach((a) => inkAccent(p, v, a, style)));
   p.group('lines', () => inkLines(p, v, style, hide));
   p.group('curves', () => inkCurves(p, v, style, hide));
@@ -78,10 +86,59 @@ export function inkView(p: Page, v: View, style: InkStyle = ANIME, o: { hide?: (
   }));
 }
 
+/**
+ * Spot blacks: each solid with `ink.fill`, filled flat where the G-buffer sees it. The mask is the
+ * part's own samples (finest buffer first), so the fill stops exactly at its outline.
+ */
+function inkFills(p: Page, v: View, hide: (path: string) => boolean) {
+  const want = v.res.parts.filter((q) => q.ink.fill && !hide(q.path));
+  if (!want.length) return;
+  const ids = new Set(want.map((q) => q.index));
+  // One pass over the buffers for every filled part's screen box.
+  const box = new Map<number, [number, number, number, number]>();
+  // Moments of each shape, so the lead can run along it (a brow is filled lengthwise, not across).
+  const mom = new Map<number, [number, number, number, number, number, number, number]>();
+  for (const g of v.gs)
+    for (let j = 0; j < g.h; j++)
+      for (let i = 0; i < g.w; i++) {
+        const id = g.id[j * g.w + i];
+        if (!ids.has(id)) continue;
+        const x = g.x0 + (i + 0.5) * g.cell, y = g.y0 + (j + 0.5) * g.cell;
+        if (partAt(v.gs, x, y) !== id) continue;
+        const b = box.get(id) ?? [Infinity, Infinity, -Infinity, -Infinity];
+        box.set(id, [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)]);
+        const m = mom.get(id) ?? [0, 0, 0, 0, 0, 0, 0];
+        m[0]++; m[6] += g.cell * g.cell; m[1] += x; m[2] += y; m[3] += x * x; m[4] += y * y; m[5] += x * y;
+        mom.set(id, m);
+      }
+  for (const q of want) {
+    const b = box.get(q.index);
+    if (!b) continue;
+    const fade = fadeFor(v.res.focus, q.detail);
+    if (!fade) continue;
+    const pad = 0.3, size = Math.min(b[2] - b[0], b[3] - b[1]);
+    const poly: Pt[] = [[b[0] - pad, b[1] - pad], [b[2] + pad, b[1] - pad], [b[2] + pad, b[3] + pad], [b[0] - pad, b[3] + pad]];
+    const [n, sx, sy, sxx, syy, sxy, area] = mom.get(q.index)!;
+    const cxx = sxx / n - (sx / n) ** 2, cyy = syy / n - (sy / n) ** 2, cxy = sxy / n - (sx / n) * (sy / n);
+    // Page y runs down; hatch angles rise to the right.
+    const angle = (-0.5 * Math.atan2(2 * cxy, cxx - cyy) * 180) / Math.PI;
+    // Thickness of the shape across its long axis: area over length (length from the larger moment).
+    const lmax = (cxx + cyy) / 2 + Math.sqrt(((cxx - cyy) / 2) ** 2 + cxy * cxy);
+    const thick = Math.min(size, area / Math.max(1e-6, Math.sqrt(12 * lmax)));
+    const broad = Math.max(0.05, Math.min(0.8, thick * 0.45)), e = broad * 0.3;
+    // The lead is `broad` wide, so test a little in from the edge: the mark stays inside the shape.
+    const is = (x: number, y: number) => partAt(v.gs, x, y) === q.index;
+    p.pen({ pencil: '6B', wobble: 0.01, tremor: 0.003 }).shade(poly, {
+      value: q.ink.fill! * fade, angle, broad, soft: 0.01, blend: 0, spacing: broad * 0.16, bow: 0, wobble: 0.03, jitter: 0.05,
+      field: (x, y) => (is(x, y) && is(x + e, y) && is(x - e, y) && is(x, y + e) && is(x, y - e) ? 1 : 0),
+    });
+  }
+}
+
 /** True where the G-buffer shows a part of line set `set`. */
 export function setMask(v: View, set: string) {
   return (x: number, y: number) => {
-    const id = partAt(v.g, x, y);
+    const id = partAt(v.gs, x, y);
     return id >= 0 && v.res.parts[id].ink.set.split(':')[0] === set ? 1 : 0;
   };
 }
@@ -105,7 +162,7 @@ function inkLines(p: Page, v: View, style: InkStyle, hide: (path: string) => boo
       const tx = b[0] - a[0], ty = b[1] - a[1], l = Math.hypot(tx, ty) || 1;
       const nx = -ty / l, ny = tx / l;
       const s = 0.35;
-      const inside = partAt(v.g, q[0] + nx * s, q[1] + ny * s) === ln.part ? 1 : partAt(v.g, q[0] - nx * s, q[1] - ny * s) === ln.part ? -1 : 0;
+      const inside = partAt(v.gs, q[0] + nx * s, q[1] + ny * s) === ln.part ? 1 : partAt(v.gs, q[0] - nx * s, q[1] - ny * s) === ln.part ? -1 : 0;
       const ox = -nx * inside, oy = -ny * inside; // outward normal
       return 1 + style.weightShift * -(ox * lx + oy * ly) * (ln.kind === 'sil' || ln.kind === 'inner' ? 1 : 0.4);
     });
@@ -156,10 +213,9 @@ export function fillPoly(p: Page, poly: Pt[], pen: StrokeOpts) {
 
 /** Surface sample under a page point: normal, distance, and how sunken it is (screen-space occlusion). */
 function surface(v: View, x: number, y: number, ring = 0.9) {
-  const g = v.g;
-  const i = Math.floor((x - g.x0) / g.cell), j = Math.floor((y - g.y0) / g.cell);
-  if (i < 0 || j < 0 || i >= g.w || j >= g.h || g.id[j * g.w + i] < 0) return null;
-  const k = j * g.w + i, t = g.t[k];
+  const [g, k] = cover(v.gs, x, y);
+  if (k < 0 || g.id[k] < 0) return null;
+  const t = g.t[k];
   let sum = 0, n = 0;
   for (let q = 0; q < 8; q++) {
     const a = (q / 8) * Math.PI * 2;

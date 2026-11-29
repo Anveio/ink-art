@@ -28,7 +28,7 @@ export default async function (p: Page) {
   p.group('art', () => p.within(frame, () => p.behind(keepOut, () => inkView(p, v, ANIME))));
   p.group('lettering', () => {
     const pen = p.pen('clean');
-    balloon(pen, say, sayAt, v.proj.anchors.mouth, sayO);
+    balloon(pen, say, sayAt, v.proj.anchors.speech, sayO);
     const s = v.proj.anchors.stomach;
     letter(pen, 'GRRRBLLMMM~', [s[0] + 34, s[1] + 6], { size: 3.4, pressure: 0.9, width: 1.15 });
   });

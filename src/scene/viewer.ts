@@ -132,7 +132,7 @@ export function mountViewer(canvas: HTMLCanvasElement, orbit: Orbit, o: ViewerOp
     const glsl = compileGLSL(r.parts.map((p) => p.sdf));
     if (glsl !== glslKey) { prog = compile(gl, VERT, fragFor(glsl)); glslKey = glsl; }
     colors = new Float32Array(96 * 3);
-    r.parts.slice(0, 96).forEach((p, i) => colors.set(setColor(p.ink.set), i * 3));
+    r.parts.slice(0, 96).forEach((p, i) => colors.set(setColor(p.ink.set).map((c) => c * (1 - 0.8 * (p.ink.fill ?? 0))), i * 3));
     const pts: number[] = [];
     runs = [];
     for (const c of r.curves) {

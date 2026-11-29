@@ -14,6 +14,8 @@ export type Sdf =
   | { op: 'cyl'; h: number; r: number; round: number }
   /** Torus in the xz plane. */
   | { op: 'torus'; R: number; r: number }
+  /** Five-point star in the xy plane (a point up), outer radius r, inner radius r * rf, half depth h along z. */
+  | { op: 'star'; r: number; rf: number; h: number }
   /** Half-space: points with dot(n, p) > d are outside. */
   | { op: 'plane'; n: V3; d: number }
   | { op: 'union'; k: number; of: Sdf[] }
@@ -30,6 +32,7 @@ export const box = (bx: number, by: number, bz: number, round = 0): Sdf => ({ op
 export const cone = (a: V3, b: V3, ra: number, rb = ra): Sdf => ({ op: 'cone', a, b, ra, rb });
 export const cyl = (h: number, r: number, round = 0): Sdf => ({ op: 'cyl', h, r, round });
 export const torus = (R: number, r: number): Sdf => ({ op: 'torus', R, r });
+export const star = (r: number, h: number, rf = 0.45): Sdf => ({ op: 'star', r, rf, h });
 export const plane = (n: V3, d: number): Sdf => ({ op: 'plane', n, d });
 export const union = (...of: Sdf[]): Sdf => ({ op: 'union', k: 0, of });
 export const blend = (k: number, ...of: Sdf[]): Sdf => ({ op: 'union', k, of });
@@ -60,11 +63,14 @@ export function bounds(s: Sdf): Bound {
     }
     case 'cyl': return { c: [0, 0, 0], r: Math.hypot(s.h, s.r) };
     case 'torus': return { c: [0, 0, 0], r: s.R + s.r };
+    case 'star': return { c: [0, 0, 0], r: Math.hypot(s.r, s.h) };
     case 'plane': return INF;
     case 'union': {
       const bs = s.of.map(bounds);
       if (bs.some((b) => b.r === Infinity)) return INF;
-      return { ...enclose(bs), r: enclose(bs).r + s.k };
+      // A smooth union bulges at most k / 4 past its children.
+      const e = enclose(bs);
+      return { c: e.c, r: e.r + s.k * 0.25 };
     }
     case 'inter': return s.of.map(bounds).reduce((a, b) => (b.r < a.r ? b : a));
     case 'sub': return bounds(s.a);
@@ -73,12 +79,17 @@ export function bounds(s: Sdf): Bound {
   }
 }
 function enclose(bs: Bound[]): Bound {
+  // Try the centroid and each child's centre; keep the smallest sphere.
   let c: V3 = [0, 0, 0];
   for (const b of bs) c = add(c, b.c);
-  c = scale(c, 1 / bs.length);
-  let r = 0;
-  for (const b of bs) r = Math.max(r, length(sub(b.c, c)) + b.r);
-  return { c, r };
+  const cands = [scale(c, 1 / bs.length), ...bs.map((b) => b.c)];
+  let best: Bound = { c: cands[0], r: Infinity };
+  for (const cc of cands) {
+    let r = 0;
+    for (const b of bs) r = Math.max(r, length(sub(b.c, cc)) + b.r);
+    if (r < best.r) best = { c: cc, r };
+  }
+  return best;
 }
 
 // ---- code generation ----
@@ -127,6 +138,7 @@ class Gen {
       case 'box': return this.emit(this.tmp(), `sdBox(${X}, ${Y}, ${Z}, ${N(s.b[0])}, ${N(s.b[1])}, ${N(s.b[2])}, ${N(s.round)})`);
       case 'cyl': return this.emit(this.tmp(), `sdCyl(${X}, ${Y}, ${Z}, ${N(s.h)}, ${N(s.r)}, ${N(s.round)})`);
       case 'torus': return this.emit(this.tmp(), `sdTorus(${X}, ${Y}, ${Z}, ${N(s.R)}, ${N(s.r)})`);
+      case 'star': return this.emit(this.tmp(), `sdStar(${X}, ${Y}, ${Z}, ${N(s.r)}, ${N(s.rf)}, ${N(s.h)})`);
       case 'plane': return this.emit(this.tmp(), `(${N(s.n[0])} * ${X} + ${N(s.n[1])} * ${Y} + ${N(s.n[2])} * ${Z} - ${N(s.d)})`);
       case 'cone': {
         // Precompute the cone's constants (Inigo Quilez's exact round cone).
@@ -195,6 +207,19 @@ const sdCone = (px, py, pz, bx, by, bz, l2, rr, a2, il2, r1, r2) => {
   if (Math.sign(y) * a2 * y2 < k) return Math.sqrt(x2 + y2) * il2 - r1;
   return (Math.sqrt(x2 * a2 * il2) + y * rr) * il2 - r1;
 };
+const sdStar = (x, y, z, r, rf, hh) => {
+  // Inigo Quilez's sdStar5, extruded along z.
+  const k1x = 0.809016994375, k1y = -0.587785252292;
+  let px = Math.abs(x), py = y, d;
+  d = Math.max(k1x * px + k1y * py, 0); px -= 2 * d * k1x; py -= 2 * d * k1y;
+  d = Math.max(-k1x * px + k1y * py, 0); px -= 2 * d * -k1x; py -= 2 * d * k1y;
+  px = Math.abs(px); py -= r;
+  const bax = rf * -k1y, bay = rf * k1x - 1;
+  const h = Math.min(Math.max((px * bax + py * bay) / (bax * bax + bay * bay), 0), r);
+  const d2 = Math.hypot(px - bax * h, py - bay * h) * Math.sign(py * bax - px * bay);
+  const wz = Math.abs(z) - hh;
+  return Math.min(Math.max(d2, wz), 0) + Math.hypot(Math.max(d2, 0), Math.max(wz, 0));
+};
 const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
 const smax = (a, b, k) => -smin(-a, -b, k);
 `;
@@ -225,6 +250,18 @@ float sdCone(float px, float py, float pz, float bx, float by, float bz, float l
   if (sign(y) * a2 * y2 < k) return sqrt(x2 + y2) * il2 - r1;
   return (sqrt(x2 * a2 * il2) + y * rr) * il2 - r1;
 }
+float sdStar(float x, float y, float z, float r, float rf, float hh) {
+  vec2 k1 = vec2(0.809016994375, -0.587785252292), k2 = vec2(-k1.x, k1.y);
+  vec2 p = vec2(abs(x), y);
+  p -= 2.0 * max(dot(k1, p), 0.0) * k1;
+  p -= 2.0 * max(dot(k2, p), 0.0) * k2;
+  p.x = abs(p.x); p.y -= r;
+  vec2 ba = rf * vec2(-k1.y, k1.x) - vec2(0.0, 1.0);
+  float h = clamp(dot(p, ba) / dot(ba, ba), 0.0, r);
+  float d2 = length(p - ba * h) * sign(p.y * ba.x - p.x * ba.y);
+  vec2 w = vec2(d2, abs(z) - hh);
+  return min(max(w.x, w.y), 0.0) + length(max(w, 0.0));
+}
 float smin(float a, float b, float k) { float h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * 0.25; }
 float smax(float a, float b, float k) { return -smin(-a, -b, k); }
 `;
@@ -235,21 +272,25 @@ float smax(float a, float b, float k) { return -smin(-a, -b, k); }
  * grows with what is near a sample, not with the size of the scene.
  */
 export function compileJS(parts: Sdf[]): CompiledScene {
+  // One small function per part: V8 only optimizes functions up to a modest size, and a whole
+  // character in one body would run in the interpreter.
   const g = new Gen(JS);
-  const body: string[] = ['let best = 1e30, id = -1;'];
+  const fns: string[] = [];
+  const body: string[] = ['let best = 1e30, id = -1, d = 0;'];
   parts.forEach((s, i) => {
     const b = bounds(s);
     g.lines = [];
     const d = g.sdf(s, 'x', 'y', 'z');
-    const inner = [...g.lines, `if (${d} < best) { best = ${d}; id = ${i}; }`];
-    if (b.r === Infinity) body.push('{', ...inner, '}');
+    fns.push(`const part${i} = (x, y, z) => {`, ...g.lines.map((l) => '  ' + l), `  return ${d};`, '};');
+    const inner = [`d = part${i}(x, y, z);`, `if (d < best) { best = d; id = ${i}; }`];
+    if (b.r === Infinity) body.push(...inner);
     else {
       const N = JS.num;
       body.push(...JS.guard(`Math.sqrt((x - ${N(b.c[0])}) ** 2 + (y - ${N(b.c[1])}) ** 2 + (z - ${N(b.c[2])}) ** 2) - ${N(b.r)} < best`, inner));
     }
   });
   body.push('last = id;', 'return best;');
-  const source = `${JS_PRELUDE}\nlet last = -1;\nconst dist = (x, y, z) => {\n${body.map((l) => '  ' + l).join('\n')}\n};\nreturn { dist, id: () => last };`;
+  const source = `${JS_PRELUDE}\n${fns.join('\n')}\nlet last = -1;\nconst dist = (x, y, z) => {\n${body.map((l) => '  ' + l).join('\n')}\n};\nreturn { dist, id: () => last };`;
   const made = new Function(source)() as { dist: Field; id: () => number };
   return { ...made, source };
 }
@@ -292,6 +333,7 @@ export function evalSdf(s: Sdf, x: number, y: number, z: number): number {
       return Math.min(Math.max(dx, dy), 0) + Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) - s.round;
     }
     case 'torus': return Math.hypot(Math.hypot(x, z) - s.R, y) - s.r;
+    case 'star': return starDist(x, y, z, s.r, s.rf, s.h);
     case 'plane': return s.n[0] * x + s.n[1] * y + s.n[2] * z - s.d;
     case 'cone': {
       const ba = sub(s.b, s.a), l2 = ba[0] ** 2 + ba[1] ** 2 + ba[2] ** 2, rr = s.ra - s.rb, a2 = l2 - rr * rr, il2 = 1 / l2;
@@ -325,6 +367,18 @@ export function evalSdf(s: Sdf, x: number, y: number, z: number): number {
       return evalSdf(s.a, i[0] * x + i[1] * y + i[2] * z + i[3], i[4] * x + i[5] * y + i[6] * z + i[7], i[8] * x + i[9] * y + i[10] * z + i[11]) * m.k;
     }
   }
+}
+function starDist(x: number, y: number, z: number, r: number, rf: number, hh: number) {
+  const k1x = 0.809016994375, k1y = -0.587785252292;
+  let px = Math.abs(x), py = y, d;
+  d = Math.max(k1x * px + k1y * py, 0); px -= 2 * d * k1x; py -= 2 * d * k1y;
+  d = Math.max(-k1x * px + k1y * py, 0); px -= 2 * d * -k1x; py -= 2 * d * k1y;
+  px = Math.abs(px); py -= r;
+  const bax = rf * -k1y, bay = rf * k1x - 1;
+  const h = Math.min(Math.max((px * bax + py * bay) / (bax * bax + bay * bay), 0), r);
+  const d2 = Math.hypot(px - bax * h, py - bay * h) * Math.sign(py * bax - px * bay);
+  const wz = Math.abs(z) - hh;
+  return Math.min(Math.max(d2, wz), 0) + Math.hypot(Math.max(d2, 0), Math.max(wz, 0));
 }
 const inverseCache = new WeakMap<Sdf, { inv: readonly number[]; k: number }>();
 

@@ -2,8 +2,8 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { emptyGBuffer, marchRows } from './gbuffer.ts';
 
-const { parts, cam, cell } = workerData;
-const g = emptyGBuffer(cam, cell);
+const { parts, cam, cell, win } = workerData;
+const g = emptyGBuffer(cam, cell, win);
 parentPort!.on('message', (rows: [number, number]) => {
   marchRows(parts, cam, g, rows[0], rows[1]);
   const o = rows[0] * g.w, e = rows[1] * g.w;

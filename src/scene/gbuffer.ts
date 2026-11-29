@@ -18,15 +18,27 @@ export interface GBuffer {
   n: Float32Array;
 }
 
-export function gbufferSize(cam: Camera, cell: number) {
-  const [x0, y0, w, h] = cam.rect;
+/** A window of the page (mm) to sample; the whole panel by default. */
+export type Win = [number, number, number, number];
+
+export function gbufferSize(cam: Camera, cell: number, win: Win = cam.rect) {
+  const [x0, y0, w, h] = win;
   return { x0, y0, cell, w: Math.ceil(w / cell), h: Math.ceil(h / cell) };
 }
 
-export function emptyGBuffer(cam: Camera, cell: number): GBuffer {
-  const s = gbufferSize(cam, cell);
+export function emptyGBuffer(cam: Camera, cell: number, win?: Win): GBuffer {
+  const s = gbufferSize(cam, cell, win);
   const n = s.w * s.h;
   return { ...s, t: new Float32Array(n).fill(Infinity), id: new Int16Array(n).fill(-1), n: new Float32Array(n * 3) };
+}
+
+/** The finest buffer that covers a page point, and the sample index there (-1 outside all). */
+export function cover(gs: GBuffer[], x: number, y: number): [GBuffer, number] {
+  for (const g of gs) {
+    const i = Math.floor((x - g.x0) / g.cell), j = Math.floor((y - g.y0) / g.cell);
+    if (i >= 0 && j >= 0 && i < g.w && j < g.h) return [g, j * g.w + i];
+  }
+  return [gs[gs.length - 1], -1];
 }
 
 const compiled = new WeakMap<Sdf[], ReturnType<typeof compileJS>>();
